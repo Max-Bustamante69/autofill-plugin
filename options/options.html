@@ -66,30 +66,26 @@
         </header>
 
         <section class="panel is-visible" id="panel-desk" data-panel="desk">
+          <p class="card-lead desk-lead">
+            Built-in fields and custom answers share the same grid. Phrase mappings can target either — see <strong>Mappings</strong>.
+          </p>
           <div class="grid-fields" id="fieldsGrid"></div>
-          <div class="custom-answers-block">
-            <h3 class="subcard-title">Custom answers</h3>
-            <p class="card-lead small">
-              Labels you teach on forms (or add here) appear below. They fill when form text matches your phrases — same profile as above.
-            </p>
-            <div class="grid-fields" id="customEntriesGrid"></div>
-            <div class="card add-custom-card">
-              <h4 class="mini-title">Add a custom answer</h4>
-              <div class="row">
-                <input type="text" id="newCustomTitle" class="input grow" placeholder="Display name (e.g. Legal name, Notice period)" />
-              </div>
-              <div class="row">
-                <input
-                  type="text"
-                  id="newCustomPhrases"
-                  class="input grow"
-                  placeholder="Extra match phrases, comma-separated (optional — defaults from name)"
-                />
-              </div>
-              <div class="row">
-                <textarea id="newCustomValue" class="input grow" rows="2" placeholder="Answer to use when a label matches"></textarea>
-                <button type="button" class="btn secondary" id="addCustomEntryBtn">Add</button>
-              </div>
+          <div class="card add-custom-card">
+            <h4 class="mini-title">Add a custom answer</h4>
+            <div class="row">
+              <input type="text" id="newCustomTitle" class="input grow" placeholder="Display name (e.g. Legal name, Notice period)" />
+            </div>
+            <div class="row">
+              <input
+                type="text"
+                id="newCustomPhrases"
+                class="input grow"
+                placeholder="Extra match phrases, comma-separated (optional — defaults from name)"
+              />
+            </div>
+            <div class="row">
+              <textarea id="newCustomValue" class="input grow" rows="2" placeholder="Answer to use when a label matches"></textarea>
+              <button type="button" class="btn secondary" id="addCustomEntryBtn">Add</button>
             </div>
           </div>
         </section>
@@ -129,7 +125,7 @@
                 <tbody></tbody>
               </table>
             </div>
-            <p class="card-lead small">Custom label-only answers are edited under <strong>Answers → Custom answers</strong>.</p>
+            <p class="card-lead small">Custom answers are edited under <strong>Answers</strong> (same grid as built-in fields). Map odd labels to them here.</p>
             <h3 class="subcard-title">Never autofill</h3>
             <p class="card-lead small">Permanent ignore list (case-insensitive). Remove entries you no longer want ignored.</p>
             <div class="table-wrap">
@@ -173,6 +169,9 @@
                 Import JSON
                 <input type="file" id="importFile" accept="application/json,.json" hidden />
               </label>
+            </div>
+            <div class="import-dropzone" id="importDropzone" aria-label="Drop JSON backup file here">
+              <span class="import-dropzone-text">Or drop a <code>.json</code> file here</span>
             </div>
             <p class="fineprint" id="importStatus"></p>
           </div>

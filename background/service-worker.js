@@ -12,6 +12,7 @@ chrome.runtime.onInstalled.addListener(() => {
           default: {
             name: 'Default',
             fields,
+            attachments: {},
             customPatterns: [],
             freeformMappings: [],
             customEntries: [],

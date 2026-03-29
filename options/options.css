@@ -356,10 +356,53 @@ textarea {
   margin-top: 0.5rem;
 }
 
-.custom-answers-block {
-  margin-top: 2.5rem;
-  padding-top: 1.5rem;
-  border-top: 1px solid var(--line);
+.desk-lead {
+  max-width: 52rem;
+}
+
+.field-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.35rem;
+}
+
+.field-card-top .field-label {
+  margin-bottom: 0;
+}
+
+.field-card-remove {
+  flex-shrink: 0;
+  padding: 0.2rem 0.55rem;
+  font-size: 0.75rem;
+}
+
+.field-title-line {
+  margin-bottom: 0.35rem;
+}
+
+.field-card-custom .field-key {
+  margin-bottom: 0.45rem;
+}
+
+.field-card-file .card-lead.small {
+  margin-bottom: 0.65rem;
+}
+
+.file-inline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-top: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.file-name-label {
+  font-size: 0.85rem;
+  color: var(--muted);
+  word-break: break-all;
 }
 
 .mini-title {
@@ -375,17 +418,6 @@ textarea {
   background: var(--bg-elev);
   border: 1px dashed var(--line);
   border-radius: var(--radius);
-}
-
-.custom-entry-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 0.5rem;
-}
-
-.custom-entry-card .field-label {
-  margin-top: 0.35rem;
 }
 
 .subcard-title {
@@ -571,6 +603,31 @@ textarea {
   flex-wrap: wrap;
   gap: 0.75rem;
   margin-bottom: 0.75rem;
+}
+
+.import-dropzone {
+  margin-top: 0.5rem;
+  padding: 1.25rem 1rem;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  background: var(--bg-elev);
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.88rem;
+  transition:
+    border-color 0.2s ease,
+    background 0.2s ease;
+}
+
+.import-dropzone code {
+  color: var(--brass);
+  font-size: 0.85em;
+}
+
+.import-dropzone.import-drop-active {
+  border-color: rgba(201, 160, 108, 0.65);
+  background: rgba(201, 160, 108, 0.08);
+  color: var(--fg);
 }
 
 .fineprint {

@@ -8,7 +8,6 @@
     activeProfile: document.getElementById('activeProfile'),
     saveBtn: document.getElementById('saveBtn'),
     fieldsGrid: document.getElementById('fieldsGrid'),
-    customEntriesGrid: document.getElementById('customEntriesGrid'),
     newCustomTitle: document.getElementById('newCustomTitle'),
     newCustomPhrases: document.getElementById('newCustomPhrases'),
     newCustomValue: document.getElementById('newCustomValue'),
@@ -27,6 +26,7 @@
     ignoreTable: document.querySelector('#ignoreTable tbody'),
     exportBtn: document.getElementById('exportBtn'),
     importFile: document.getElementById('importFile'),
+    importDropzone: document.getElementById('importDropzone'),
     importStatus: document.getElementById('importStatus'),
     toast: document.getElementById('toast'),
   };
@@ -63,10 +63,22 @@
     for (const id of Object.keys(next.profiles)) {
       const p = next.profiles[id];
       p.fields = JobFillCore.mergeFieldsWithDefaults(p.fields);
+      for (const fk of Object.keys(p.fields || {})) {
+        if (JobFillCore.BUILTIN_FIELD_META[fk]?.isFile) delete p.fields[fk];
+      }
       if (!Array.isArray(p.customPatterns)) p.customPatterns = [];
       if (!Array.isArray(p.freeformMappings)) p.freeformMappings = [];
       if (!Array.isArray(p.alwaysIgnore)) p.alwaysIgnore = [];
       if (!Array.isArray(p.customEntries)) p.customEntries = [];
+      if (!p.attachments || typeof p.attachments !== 'object') p.attachments = {};
+
+      p.customPatterns = (p.customPatterns || [])
+        .map((row) => {
+          if (!row || !row.fieldKey) return row;
+          const pats = JobFillCore.filterNonRedundantPatterns(row.fieldKey, row.patterns || []);
+          return { ...row, patterns: pats };
+        })
+        .filter((row) => row && row.patterns && row.patterns.length);
 
       if (p.freeformMappings && p.freeformMappings.length) {
         for (const row of p.freeformMappings) {
@@ -140,6 +152,7 @@
             default: {
               name: 'Default',
               fields: JobFillCore.defaultFields(),
+              attachments: {},
               customPatterns: [],
               freeformMappings: [],
               customEntries: [],
@@ -168,9 +181,65 @@
   function renderFields() {
     const profile = activeProfile();
     const fields = profile.fields || {};
+    if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
     els.fieldsGrid.innerHTML = '';
 
+    if (!profile.attachments || typeof profile.attachments !== 'object') profile.attachments = {};
+
     for (const [key, m] of Object.entries(meta)) {
+      if (m.isFile) {
+        const att = profile.attachments.resume;
+        const card = document.createElement('div');
+        card.className = 'field-card field-card-file';
+        card.innerHTML = `
+          <label class="field-label" for="resume-cv-file">${escapeHtml(m.label)}</label>
+          <div class="field-key">${escapeHtml(key)}</div>
+          <p class="card-lead small">One file per profile. Used when a form asks for a résumé/CV upload. Max 5 MB.</p>
+          <input type="file" id="resume-cv-file" class="input" accept=".pdf,.doc,.docx,application/pdf,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document" />
+          <div class="file-inline">
+            <span class="file-name-label" id="resumeFileNameLabel">${att?.fileName ? escapeHtml(att.fileName) : 'No file saved'}</span>
+            <button type="button" class="btn ghost" id="btnClearResume" ${att?.fileName ? '' : 'hidden'}>Clear</button>
+          </div>
+        `;
+        els.fieldsGrid.appendChild(card);
+        const fin = card.querySelector('#resume-cv-file');
+        const nameEl = card.querySelector('#resumeFileNameLabel');
+        const clearBtn = card.querySelector('#btnClearResume');
+        fin.addEventListener('change', (e) => {
+          const f = e.target.files?.[0];
+          if (!f) return;
+          if (f.size > 5 * 1024 * 1024) {
+            showToast('File too large (max 5 MB).');
+            e.target.value = '';
+            return;
+          }
+          const reader = new FileReader();
+          reader.onload = () => {
+            const dataUrl = String(reader.result || '');
+            const i = dataUrl.indexOf('base64,');
+            const b64 = i >= 0 ? dataUrl.slice(i + 7) : '';
+            profile.attachments.resume = {
+              fileName: f.name,
+              mimeType: f.type || 'application/pdf',
+              data: b64,
+            };
+            nameEl.textContent = f.name;
+            clearBtn.hidden = false;
+            persist();
+            showToast('Résumé saved to this profile');
+          };
+          reader.readAsDataURL(f);
+        });
+        clearBtn.addEventListener('click', () => {
+          profile.attachments.resume = null;
+          fin.value = '';
+          nameEl.textContent = 'No file saved';
+          clearBtn.hidden = true;
+          persist();
+          showToast('Résumé cleared');
+        });
+        continue;
+      }
       const val = fields[key] ?? '';
       const card = document.createElement('div');
       card.className = 'field-card';
@@ -181,41 +250,34 @@
       `;
       els.fieldsGrid.appendChild(card);
     }
-    renderCustomEntries();
-  }
-
-  function renderCustomEntries() {
-    const profile = activeProfile();
-    if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
-    if (!els.customEntriesGrid) return;
-    els.customEntriesGrid.innerHTML = '';
 
     profile.customEntries.forEach((entry) => {
       const card = document.createElement('div');
-      card.className = 'field-card custom-entry-card';
+      card.className = 'field-card field-card-custom';
       card.setAttribute('data-entry-id', entry.id);
       card.innerHTML = `
-        <div class="custom-entry-head">
-          <span class="field-label">Custom</span>
-          <button type="button" class="btn ghost" data-remove-custom="${escapeAttr(entry.id)}">Remove</button>
+        <div class="field-card-top">
+          <label class="field-label" for="ce-t-${entry.id}">Display name</label>
+          <button type="button" class="btn ghost field-card-remove" data-remove-custom="${escapeAttr(entry.id)}">Remove</button>
         </div>
-        <label class="field-label small">Display name</label>
-        <input type="text" class="input" data-field="title" value="${escapeAttr(entry.title || '')}" />
-        <label class="field-label small">Match phrases (comma-separated)</label>
-        <input type="text" class="input" data-field="patterns" value="${escapeAttr((entry.patterns || []).join(', '))}" />
-        <label class="field-label small">Answer</label>
-        <textarea class="input" data-field="value" rows="3">${escapeHtml(entry.value || '')}</textarea>
+        <input type="text" id="ce-t-${entry.id}" class="input field-title-line" data-field="title" value="${escapeAttr(entry.title || '')}" />
+        <div class="field-key">${escapeHtml(entry.id)}</div>
+        <label class="field-label small" for="ce-p-${entry.id}">Match phrases (comma-separated)</label>
+        <input type="text" id="ce-p-${entry.id}" class="input" data-field="patterns" value="${escapeAttr((entry.patterns || []).join(', '))}" />
+        <label class="field-label" for="ce-v-${entry.id}">Answer</label>
+        <textarea id="ce-v-${entry.id}" class="input" data-field="value" rows="3">${escapeHtml(entry.value || '')}</textarea>
       `;
-      els.customEntriesGrid.appendChild(card);
+      els.fieldsGrid.appendChild(card);
     });
 
-    els.customEntriesGrid.querySelectorAll('[data-remove-custom]').forEach((btn) => {
+    els.fieldsGrid.querySelectorAll('[data-remove-custom]').forEach((btn) => {
       btn.addEventListener('click', () => {
         const id = btn.getAttribute('data-remove-custom');
         const profileInner = activeProfile();
         profileInner.customEntries = JobFillCore.removeCustomEntryById(profileInner.customEntries, id);
         persist();
-        renderCustomEntries();
+        renderFields();
+        fillMapFieldSelect();
       });
     });
   }
@@ -243,7 +305,7 @@
       profile.fields[k] = ta.value;
     });
     if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
-    els.customEntriesGrid.querySelectorAll('[data-entry-id]').forEach((card) => {
+    els.fieldsGrid.querySelectorAll('[data-entry-id]').forEach((card) => {
       const id = card.getAttribute('data-entry-id');
       const entry = profile.customEntries.find((e) => e.id === id);
       if (!entry) return;
@@ -300,7 +362,7 @@
           renderProfileList();
           renderFields();
           renderMappings();
-          renderCustomEntries();
+          fillMapFieldSelect();
           renderIgnoreList();
         }
         if (act === 'del') {
@@ -312,7 +374,7 @@
           renderProfileList();
           renderFields();
           renderMappings();
-          renderCustomEntries();
+          fillMapFieldSelect();
           renderIgnoreList();
         }
       });
@@ -321,11 +383,27 @@
 
   function fillMapFieldSelect() {
     els.mapFieldKey.innerHTML = '';
+    const ogBuiltin = document.createElement('optgroup');
+    ogBuiltin.label = 'Built-in fields';
     for (const key of Object.keys(meta)) {
       const opt = document.createElement('option');
       opt.value = key;
       opt.textContent = `${meta[key].label} (${key})`;
-      els.mapFieldKey.appendChild(opt);
+      ogBuiltin.appendChild(opt);
+    }
+    els.mapFieldKey.appendChild(ogBuiltin);
+    const profile = activeProfile();
+    const entries = profile.customEntries || [];
+    if (entries.length) {
+      const ogCustom = document.createElement('optgroup');
+      ogCustom.label = 'Custom answers';
+      for (const e of entries) {
+        const opt = document.createElement('option');
+        opt.value = e.id;
+        opt.textContent = `${e.title || 'Custom'} (${e.id})`;
+        ogCustom.appendChild(opt);
+      }
+      els.mapFieldKey.appendChild(ogCustom);
     }
   }
 
@@ -335,7 +413,8 @@
     els.mappingTable.innerHTML = '';
     rows.forEach((row, idx) => {
       const tr = document.createElement('tr');
-      const label = meta[row.fieldKey]?.label || row.fieldKey;
+      const customTitle = (profile.customEntries || []).find((e) => e && e.id === row.fieldKey)?.title;
+      const label = meta[row.fieldKey]?.label || customTitle || row.fieldKey;
       tr.innerHTML = `
         <td>${escapeHtml(label)}</td>
         <td>${escapeHtml((row.patterns || []).join(', '))}</td>
@@ -366,12 +445,28 @@
   function buildFieldSelectForTeach(selectedKey) {
     const sel = document.createElement('select');
     sel.className = 'pending-map-field input';
+    const ogBuiltin = document.createElement('optgroup');
+    ogBuiltin.label = 'Built-in fields';
     for (const [k, m] of Object.entries(JobFillCore.BUILTIN_FIELD_META)) {
       const o = document.createElement('option');
       o.value = k;
       o.textContent = `${m.label} (${k})`;
       if (selectedKey && k === selectedKey) o.selected = true;
-      sel.appendChild(o);
+      ogBuiltin.appendChild(o);
+    }
+    sel.appendChild(ogBuiltin);
+    const entries = activeProfile().customEntries || [];
+    if (entries.length) {
+      const ogCustom = document.createElement('optgroup');
+      ogCustom.label = 'Custom answers';
+      for (const e of entries) {
+        const o = document.createElement('option');
+        o.value = e.id;
+        o.textContent = `${e.title || 'Custom'} (${e.id})`;
+        if (selectedKey && e.id === selectedKey) o.selected = true;
+        ogCustom.appendChild(o);
+      }
+      sel.appendChild(ogCustom);
     }
     if (!selectedKey && sel.options[0]) sel.selectedIndex = 0;
     return sel;
@@ -578,9 +673,19 @@
           const fk = row.querySelector('.pending-map-field')?.value;
           if (!fk) return;
           const val = row.querySelector('.pending-map-value')?.value?.trim() || '';
+          const prevP = JSON.stringify(profile.customPatterns);
           profile.customPatterns = JobFillCore.mergeMappingPattern(profile.customPatterns, fk, question);
-          if (val) profile.fields[fk] = val;
-          n++;
+          const merged = prevP !== JSON.stringify(profile.customPatterns);
+          const isCustom = (profile.customEntries || []).some((e) => e && e.id === fk);
+          if (isCustom) {
+            if (val) {
+              const ce = profile.customEntries.find((e) => e.id === fk);
+              if (ce) ce.value = val;
+            }
+          } else if (val && !JobFillCore.BUILTIN_FIELD_META[fk]?.isFile) {
+            profile.fields[fk] = val;
+          }
+          if (merged || val) n++;
           return;
         }
 
@@ -604,7 +709,7 @@
           showToast(`Saved ${n} choice(s)`);
           renderFields();
           renderMappings();
-          renderCustomEntries();
+          fillMapFieldSelect();
           renderIgnoreList();
           renderDiscover();
         });
@@ -622,7 +727,7 @@
     }
     if (panel === 'discover') renderDiscover();
     if (panel === 'mappings') {
-      renderCustomEntries();
+      fillMapFieldSelect();
       renderIgnoreList();
     }
   }
@@ -638,7 +743,7 @@
     persist();
     renderFields();
     renderMappings();
-    renderCustomEntries();
+    fillMapFieldSelect();
     renderIgnoreList();
     renderProfileList();
   });
@@ -659,6 +764,7 @@
     jobfillData.profiles[id] = {
       name,
       fields: JSON.parse(JSON.stringify(base.fields || {})),
+      attachments: JSON.parse(JSON.stringify(base.attachments || {})),
       customPatterns: JSON.parse(JSON.stringify(base.customPatterns || [])),
       freeformMappings: [],
       customEntries: JSON.parse(JSON.stringify(base.customEntries || [])),
@@ -671,7 +777,7 @@
     renderProfileList();
     renderFields();
     renderMappings();
-    renderCustomEntries();
+    fillMapFieldSelect();
     renderIgnoreList();
     showToast('Profile created');
   });
@@ -683,10 +789,17 @@
       showToast('Add at least one phrase');
       return;
     }
-    const patterns = raw
-      .split(',')
-      .map((s) => s.trim())
-      .filter(Boolean);
+    const patterns = JobFillCore.filterNonRedundantPatterns(
+      fieldKey,
+      raw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    );
+    if (!patterns.length) {
+      showToast('Those phrases are already covered by built-in matching — no extra mapping needed.');
+      return;
+    }
     const profile = activeProfile();
     if (!profile.customPatterns) profile.customPatterns = [];
     profile.customPatterns.push({ fieldKey, patterns });
@@ -720,6 +833,11 @@
     if (parsed.version === 1 && parsed.fields && typeof parsed.fields === 'object') {
       const profile = activeProfile();
       profile.fields = { ...JobFillCore.defaultFields(), ...parsed.fields };
+      for (const fk of Object.keys(profile.fields)) {
+        if (JobFillCore.BUILTIN_FIELD_META[fk]?.isFile) delete profile.fields[fk];
+      }
+      profile.attachments =
+        parsed.attachments && typeof parsed.attachments === 'object' ? parsed.attachments : {};
       if (Array.isArray(parsed.customPatterns)) profile.customPatterns = parsed.customPatterns;
       if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
       if (Array.isArray(parsed.customEntries)) profile.customEntries = parsed.customEntries;
@@ -747,33 +865,74 @@
     throw new Error('Unrecognized JSON shape. Use a JobFill export or user-data.example.json style file.');
   }
 
+  function applyImportFromText(jsonText) {
+    const parsed = JSON.parse(jsonText);
+    mergeImportedPayload(parsed);
+    chrome.storage.local.set({ jobfillData }, () => {
+      showToast('Import complete');
+      els.importStatus.textContent = 'Import successful. Review your answers and save if needed.';
+      renderProfileSelect();
+      renderProfileList();
+      renderFields();
+      renderMappings();
+      fillMapFieldSelect();
+      renderIgnoreList();
+    });
+  }
+
   els.importFile.addEventListener('change', (e) => {
     const file = e.target.files?.[0];
     els.importStatus.textContent = '';
+    e.target.value = '';
     if (!file) return;
     const reader = new FileReader();
     reader.onload = () => {
       try {
-        const parsed = JSON.parse(String(reader.result));
-        mergeImportedPayload(parsed);
-        chrome.storage.local.set({ jobfillData }, () => {
-          showToast('Import complete');
-          els.importStatus.textContent = 'Import successful. Review your answers and save if needed.';
-          renderProfileSelect();
-          renderProfileList();
-          renderFields();
-          renderMappings();
-          renderCustomEntries();
-          renderIgnoreList();
-        });
+        applyImportFromText(String(reader.result));
       } catch (err) {
         els.importStatus.textContent = String(err.message || err);
         showToast('Import failed');
       }
     };
     reader.readAsText(file);
-    e.target.value = '';
   });
+
+  if (els.importDropzone) {
+    const zone = els.importDropzone;
+    ['dragenter', 'dragover'].forEach((type) => {
+      zone.addEventListener(type, (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        zone.classList.add('import-drop-active');
+      });
+    });
+    zone.addEventListener('dragleave', (ev) => {
+      if (!zone.contains(ev.relatedTarget)) zone.classList.remove('import-drop-active');
+    });
+    zone.addEventListener('drop', (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      zone.classList.remove('import-drop-active');
+      const file = ev.dataTransfer?.files?.[0];
+      els.importStatus.textContent = '';
+      if (!file) return;
+      const ok = file.type === 'application/json' || /\.json$/i.test(file.name);
+      if (!ok) {
+        showToast('Drop a .json file');
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          applyImportFromText(String(reader.result));
+        } catch (err) {
+          els.importStatus.textContent = String(err.message || err);
+          showToast('Import failed');
+        }
+      };
+      reader.readAsText(file);
+    });
+  }
 
   els.discoverSaveBtn.addEventListener('click', saveDiscoverAnswers);
 
@@ -803,7 +962,8 @@
     els.newCustomValue.value = '';
     els.newCustomPhrases.value = '';
     persist();
-    renderCustomEntries();
+    renderFields();
+    fillMapFieldSelect();
     showToast('Custom answer added');
   });
 

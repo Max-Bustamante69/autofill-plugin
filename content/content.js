@@ -41,6 +41,23 @@
     });
   }
 
+  function setFileFromBase64(el, fileName, mimeType, base64) {
+    try {
+      const bin = atob(base64);
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const blob = new Blob([bytes], { type: mimeType || 'application/pdf' });
+      const file = new File([blob], fileName || 'resume.pdf', { type: mimeType || 'application/pdf' });
+      const dt = new DataTransfer();
+      dt.items.add(file);
+      el.files = dt.files;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    } catch (e) {
+      throw e;
+    }
+  }
+
   function setNativeValue(el, value) {
     if (el.tagName === 'SELECT') {
       const opt = Array.from(el.options).find(
@@ -81,49 +98,185 @@
     return id.replace(/\\/g, '\\\\').replace(/"/g, '\\"');
   }
 
+  /** Cross shadow-root: parent chain exits shadow into the host element. */
+  function parentElementComposed(el) {
+    if (!el) return null;
+    if (el.parentElement) return el.parentElement;
+    const root = el.getRootNode();
+    if (root && root instanceof ShadowRoot && root.host) return root.host;
+    return null;
+  }
+
+  /** Like Element.closest but crosses shadow boundaries (label often in light DOM, input in shadow). */
+  function closestComposed(el, selector) {
+    let n = el;
+    while (n) {
+      if (n.nodeType === 1) {
+        try {
+          if (n.matches(selector)) return n;
+        } catch (_) {}
+      }
+      n = parentElementComposed(n);
+    }
+    return null;
+  }
+
+  /** Placeholders like "Type here…" are not form labels — must not be used for matching. */
+  function isGenericPlaceholderText(raw) {
+    const t = String(raw || '')
+      .trim()
+      .toLowerCase()
+      .replace(/…/g, '...');
+    if (!t || t.length < 3) return true;
+    const generic = [
+      'type here',
+      'type here...',
+      'enter',
+      'optional',
+      'required',
+      'select',
+      'choose',
+      'search',
+      'add',
+      '...',
+      'n/a',
+    ];
+    if (generic.includes(t)) return true;
+    if (/^type\s+here/i.test(t)) return true;
+    return false;
+  }
+
+  function looksLikeQuestionLabel(t) {
+    if (!t || t.length < 4) return false;
+    if (isGenericPlaceholderText(t)) return false;
+    if (t.length > 400) return false;
+    return true;
+  }
+
+  /**
+   * Ashby / React: question text is often a sibling above the input, not in <label for>.
+   */
+  function findLabelFromSiblingsAndAncestors(el) {
+    let node = el;
+    for (let depth = 0; depth < 12 && node; depth++) {
+      let sib = node.previousElementSibling;
+      for (let step = 0; step < 12 && sib; step++) {
+        const t = sib.innerText?.trim();
+        if (looksLikeQuestionLabel(t)) return t;
+        const inner = sib.querySelector?.(
+          'label, [class*="label" i], [class*="Label"], [class*="Question"], p, span[class*="Text"], strong'
+        );
+        if (inner) {
+          const it = inner.innerText?.trim();
+          if (looksLikeQuestionLabel(it)) return it;
+        }
+        sib = sib.previousElementSibling;
+      }
+      node = parentElementComposed(node);
+    }
+    return '';
+  }
+
+  function findLabelInFieldContainer(el) {
+    const selectors = [
+      '[class*="field" i]',
+      '[class*="Field"]',
+      '[class*="form-field" i]',
+      '[class*="FormField"]',
+      '[class*="form-group" i]',
+      '[class*="FormGroup"]',
+      '[class*="question" i]',
+      '[class*="Input" i]',
+      '[class*="Textarea" i]',
+      '.form-group',
+      '.input-group',
+      '[role="group"]',
+      'section',
+    ];
+    for (const sel of selectors) {
+      let wrap = null;
+      try {
+        wrap = closestComposed(el, sel);
+      } catch (_) {
+        continue;
+      }
+      if (!wrap) continue;
+      const candidates = wrap.querySelectorAll(
+        'label, [class*="label" i], [class*="Label"], [class*="title" i], [class*="Question"], h2, h3, h4, legend, p'
+      );
+      for (const c of candidates) {
+        if (el.contains(c) || c.contains(el)) continue;
+        const t = c.innerText?.trim();
+        if (looksLikeQuestionLabel(t)) return t;
+      }
+    }
+    return '';
+  }
+
   function getQuestionText(el) {
     try {
       const aria = el.getAttribute('aria-label');
-      if (aria && aria.trim()) return aria.trim();
+      if (aria && aria.trim() && !isGenericPlaceholderText(aria)) return aria.trim();
 
       const by = textFromAriaRefs(el.getAttribute('aria-labelledby'));
-      if (by) return by;
+      if (by && looksLikeQuestionLabel(by)) return by;
 
       if (el.id) {
         try {
           const lab = document.querySelector(`label[for="${safeCssEscape(el.id)}"]`);
-          if (lab) return lab.innerText.trim();
+          if (lab) {
+            const t = lab.innerText.trim();
+            if (looksLikeQuestionLabel(t)) return t;
+          }
         } catch (_) {}
       }
 
-      const wrap = el.closest('label');
-      if (wrap) return wrap.innerText.trim();
+      const wrap = closestComposed(el, 'label');
+      if (wrap) {
+        const t = wrap.innerText.trim();
+        if (looksLikeQuestionLabel(t)) return t;
+      }
 
-      const wrapRow = el.closest(
+      let t = findLabelFromSiblingsAndAncestors(el);
+      if (t) return t;
+
+      t = findLabelInFieldContainer(el);
+      if (t) return t;
+
+      const wrapRow = closestComposed(
+        el,
         '[class*="field"], [class*="Field"], [class*="form-group"], [class*="FormGroup"], .form-group, .input-group, [class*="question"]'
       );
       if (wrapRow) {
         const lab = wrapRow.querySelector(
-          'label, [class*="label"], [class*="Label"], [class*="title"], .form-label, h2, h3, h4, legend'
+          'label, [class*="label"], [class*="Label"], [class*="title"], .form-label, h2, h3, h4, legend, p'
         );
         if (lab) {
-          const t = lab.innerText.trim();
-          if (t) return t;
+          const tt = lab.innerText.trim();
+          if (looksLikeQuestionLabel(tt)) return tt;
         }
       }
 
-      if (el.placeholder && el.placeholder.trim()) return el.placeholder.trim();
-
       const prev = el.previousElementSibling;
-      if (prev && prev.tagName === 'LABEL') return prev.innerText.trim();
-      if (prev && prev.getAttribute('role') === 'heading') return prev.innerText.trim();
+      if (prev) {
+        if (prev.tagName === 'LABEL') {
+          const tt = prev.innerText.trim();
+          if (looksLikeQuestionLabel(tt)) return tt;
+        }
+        if (prev.getAttribute('role') === 'heading') {
+          const tt = prev.innerText.trim();
+          if (looksLikeQuestionLabel(tt)) return tt;
+        }
+        const tt = prev.innerText?.trim();
+        if (looksLikeQuestionLabel(tt)) return tt;
+      }
 
-      const fs = el.closest('fieldset');
+      const fs = closestComposed(el, 'fieldset');
       if (fs) {
         const leg = fs.querySelector('legend');
         if (leg) {
           const legText = leg.innerText.trim();
-          const near = el.closest('.row, [class*="row"], div');
+          const near = closestComposed(el, '.row, [class*="row"], div');
           const innerLab = near?.querySelector('label');
           if (innerLab) return `${legText} ${innerLab.innerText.trim()}`.trim();
           if (legText) return legText;
@@ -131,33 +284,43 @@
       }
 
       const described = textFromAriaRefs(el.getAttribute('aria-describedby'));
-      if (described) return described;
+      if (described && looksLikeQuestionLabel(described)) return described;
 
-      const shell = el.closest('[class*="ashby"], [class*="Ashby"], [class*="Application"], [class*="application"]');
+      const shell = closestComposed(
+        el,
+        '[class*="ashby"], [class*="Ashby"], [class*="Application"], [class*="application"]'
+      );
       if (shell) {
-        const row = el.closest('div');
-        if (row) {
+        let row = el.parentElement;
+        for (let i = 0; i < 6 && row; i++) {
           const labelish = row.querySelector(
             '[class*="label"], [class*="Label"], [class*="Question"], [data-testid*="label"], [data-testid*="question"]'
           );
           if (labelish) {
-            const t = labelish.innerText.trim();
-            if (t && t.length < 400) return t;
+            const tt = labelish.innerText.trim();
+            if (looksLikeQuestionLabel(tt)) return tt;
           }
+          row = row.parentElement;
         }
       }
 
-      let p = el.parentElement;
-      for (let depth = 0; depth < 5 && p; depth++) {
+      if (el.placeholder && el.placeholder.trim() && !isGenericPlaceholderText(el.placeholder)) {
+        return el.placeholder.trim();
+      }
+
+      let walk = el;
+      for (let depth = 0; depth < 8; depth++) {
+        const p = parentElementComposed(walk);
+        if (!p) break;
         const kids = Array.from(p.children);
-        const idx = kids.indexOf(el);
+        const idx = kids.indexOf(walk);
         if (idx > 0) {
-          for (let j = idx - 1; j >= Math.max(0, idx - 4); j--) {
-            const t = kids[j].innerText?.trim();
-            if (t && t.length > 0 && t.length < 280) return t;
+          for (let j = idx - 1; j >= Math.max(0, idx - 8); j--) {
+            const tt = kids[j].innerText?.trim();
+            if (looksLikeQuestionLabel(tt)) return tt;
           }
         }
-        p = p.parentElement;
+        walk = p;
       }
 
       const name = el.name || el.id || '';
@@ -187,17 +350,41 @@
     }
   }
 
+  function pushControlIfEligible(el, list) {
+    const t = el.type || el.tagName.toLowerCase();
+    if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'image') return;
+    if (t === 'file') {
+      if (!visible(el)) return;
+      list.push(el);
+      return;
+    }
+    if (t === 'radio' || t === 'checkbox' || t === 'password') return;
+    if (!visible(el)) return;
+    list.push(el);
+  }
+
+  function collectControlsFromRoot(root, list) {
+    if (!root) return;
+    try {
+      root.querySelectorAll('input, textarea, select').forEach((el) => pushControlIfEligible(el, list));
+      const walk = (el) => {
+        if (!el || el.nodeType !== 1) return;
+        if (el.shadowRoot) collectControlsFromRoot(el.shadowRoot, list);
+        const ch = el.children;
+        for (let i = 0; i < ch.length; i++) walk(ch[i]);
+      };
+      if (root === document) {
+        if (document.documentElement) walk(document.documentElement);
+      } else {
+        const ch = root.children;
+        for (let i = 0; i < ch.length; i++) walk(ch[i]);
+      }
+    } catch (e) {}
+  }
+
   function collectControls() {
     const list = [];
-    try {
-      document.querySelectorAll('input, textarea, select').forEach((el) => {
-        const t = el.type || el.tagName.toLowerCase();
-        if (t === 'hidden' || t === 'submit' || t === 'button' || t === 'file' || t === 'image') return;
-        if (t === 'radio' || t === 'checkbox' || t === 'password') return;
-        if (!visible(el)) return;
-        list.push(el);
-      });
-    } catch (e) {}
+    collectControlsFromRoot(document, list);
     return list;
   }
 
@@ -220,8 +407,27 @@
     const customPatterns = profile.customPatterns || [];
     const customRows = JobFillCore.customRowsForMatch(profile);
 
-    const builtin = JobFillCore.resolveFieldKey(q, fields, customPatterns);
+    const builtin = JobFillCore.resolveFieldKey(q, fields, customPatterns, profile.customEntries);
     if (builtin) {
+      if (builtin.kind === 'customEntry') {
+        const entry = (profile.customEntries || []).find((e) => e && e.id === builtin.fieldKey);
+        const val = entry ? String(entry.value || '').trim() : '';
+        if (val) return { kind: 'fill', value: val };
+        return { kind: 'gap', reason: 'empty_custom', fieldKey: builtin.fieldKey };
+      }
+      const fmeta = JobFillCore.BUILTIN_FIELD_META[builtin.fieldKey];
+      if (fmeta && fmeta.isFile) {
+        const att = profile.attachments && profile.attachments.resume;
+        if (att && att.data && att.fileName) {
+          return {
+            kind: 'fillFile',
+            fileName: att.fileName,
+            mimeType: att.mimeType || 'application/pdf',
+            dataBase64: att.data,
+          };
+        }
+        return { kind: 'gap', reason: 'empty_builtin', fieldKey: builtin.fieldKey };
+      }
       const val = fields[builtin.fieldKey];
       if (String(val || '').trim()) {
         return { kind: 'fill', value: String(val) };
@@ -235,30 +441,6 @@
     }
 
     return { kind: 'gap', reason: 'unmatched' };
-  }
-
-  function dedupePending(rows) {
-    const map = new Map();
-    for (const row of rows) {
-      const k = row.qKey;
-      if (!k) continue;
-      if (!map.has(k)) map.set(k, row);
-    }
-    return Array.from(map.values());
-  }
-
-  function persistPending(source, items, url) {
-    try {
-      const list = dedupePending(items);
-      chrome.storage.local.set({
-        jobfillPendingUnknown: {
-          source,
-          at: Date.now(),
-          url: url || location.href,
-          items: list,
-        },
-      });
-    } catch (e) {}
   }
 
   async function runFill() {
@@ -316,6 +498,25 @@
           continue;
         }
 
+        if (res.kind === 'fillFile') {
+          try {
+            setFileFromBase64(el, res.fileName, res.mimeType, res.dataBase64);
+            el.setAttribute(ATTR, '1');
+            filled++;
+          } catch (e) {
+            const qKey = JobFillCore.normalize(q) || q || 'field';
+            unknown.push({
+              qKey,
+              question: q || '(no label)',
+              reason: 'error',
+              tag: el.tagName,
+              type: el.type || '',
+              error: String(e),
+            });
+          }
+          continue;
+        }
+
         if (res.kind === 'fill') {
           try {
             setNativeValue(el, res.value);
@@ -340,6 +541,10 @@
           if (!displayQ && res.reason === 'empty_builtin' && res.fieldKey) {
             displayQ = JobFillCore.BUILTIN_FIELD_META[res.fieldKey]?.label || res.fieldKey;
           }
+          if (!displayQ && res.reason === 'empty_custom' && res.fieldKey) {
+            const ce = (profile.customEntries || []).find((e) => e && e.id === res.fieldKey);
+            displayQ = ce?.title || res.fieldKey;
+          }
           if (!displayQ && res.reason === 'unmatched') continue;
           if (!displayQ) continue;
           const qKey = JobFillCore.normalize(displayQ) || res.fieldKey || 'field';
@@ -353,18 +558,6 @@
           });
         }
       }
-
-      persistPending(
-        'fill',
-        unknown.map((u) => ({
-          qKey: u.qKey,
-          question: u.question,
-          reason: u.reason,
-          fieldKey: u.fieldKey,
-          tag: u.tag,
-        })),
-        location.href
-      );
 
       return {
         ok: true,
@@ -422,13 +615,22 @@
 
         if (res.kind === 'skip' || res.kind === 'fill') continue;
 
-        if (res.kind === 'gap' && res.reason === 'empty_builtin' && res.fieldKey) {
+        if (
+          res.kind === 'gap' &&
+          (res.reason === 'empty_builtin' || res.reason === 'empty_custom') &&
+          res.fieldKey
+        ) {
           const qKey = JobFillCore.normalize(q) || res.fieldKey;
+          const ce =
+            res.reason === 'empty_custom'
+              ? (profile.customEntries || []).find((e) => e && e.id === res.fieldKey)
+              : null;
           mappedEmpty.push({
-            question: q || JobFillCore.BUILTIN_FIELD_META[res.fieldKey]?.label,
+            question: q || JobFillCore.BUILTIN_FIELD_META[res.fieldKey]?.label || ce?.title || res.fieldKey,
             fieldKey: res.fieldKey,
             tag: el.tagName,
             qKey,
+            reason: res.reason === 'empty_custom' ? 'empty_custom' : 'empty_builtin',
           });
           continue;
         }
@@ -439,32 +641,6 @@
         }
       }
 
-      const pendingItems = [];
-      for (const u of unknown) {
-        pendingItems.push({
-          qKey: u.qKey,
-          question: u.question,
-          reason: 'unmatched',
-          tag: u.tag,
-        });
-      }
-      for (const u of mappedEmpty) {
-        pendingItems.push({
-          qKey: u.qKey,
-          question: u.question,
-          reason: 'empty_builtin',
-          fieldKey: u.fieldKey,
-          tag: u.tag,
-        });
-      }
-
-      persistPending('scan', pendingItems, location.href);
-
-      try {
-        chrome.storage.local.set({
-          jobfillLastScan: { unknown, mappedEmpty, url: location.href, at: Date.now() },
-        });
-      } catch (e) {}
       return { ok: true, unknown, mappedEmpty };
     } catch (e) {
       console.error('[JobFill] runScan', e);
