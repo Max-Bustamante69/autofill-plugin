@@ -1,0 +1,178 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>JobFill — Application desk</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Fraunces:ital,opsz,wght@0,9..144,500;0,9..144,700;1,9..144,500&family=Lexend:wght@300;400;500;600&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="options.css" />
+  </head>
+  <body>
+    <div class="noise" aria-hidden="true"></div>
+    <div class="app">
+      <aside class="rail">
+        <div class="brand">
+          <span class="brand-mark">JF</span>
+          <div class="brand-text">
+            <span class="brand-name">JobFill</span>
+            <span class="brand-tag">application desk</span>
+          </div>
+        </div>
+        <nav class="nav" id="nav">
+          <button type="button" class="nav-item is-active" data-panel="desk">
+            <span class="nav-ic" aria-hidden="true">◆</span>
+            Answers
+          </button>
+          <button type="button" class="nav-item" data-panel="profiles">
+            <span class="nav-ic" aria-hidden="true">◇</span>
+            Profiles
+          </button>
+          <button type="button" class="nav-item" data-panel="mappings">
+            <span class="nav-ic" aria-hidden="true">◎</span>
+            Mappings
+          </button>
+          <button type="button" class="nav-item" data-panel="discover">
+            <span class="nav-ic" aria-hidden="true">✦</span>
+            Discover
+          </button>
+          <button type="button" class="nav-item" data-panel="vault">
+            <span class="nav-ic" aria-hidden="true">⬡</span>
+            Import / Export
+          </button>
+        </nav>
+        <div class="rail-foot">
+          <p class="hint">Data stays in this browser via <code>chrome.storage</code>. Nothing is sent to a server.</p>
+        </div>
+      </aside>
+
+      <main class="main">
+        <header class="top">
+          <div class="top-left">
+            <h1 class="title" id="panelTitle">Your answers</h1>
+            <p class="subtitle" id="panelDesc">Edit the values used when JobFill matches a field on a job page.</p>
+          </div>
+          <div class="top-actions">
+            <label class="select-wrap">
+              <span class="select-label">Active profile</span>
+              <select id="activeProfile"></select>
+            </label>
+            <button type="button" class="btn primary" id="saveBtn">Save</button>
+          </div>
+        </header>
+
+        <section class="panel is-visible" id="panel-desk" data-panel="desk">
+          <div class="grid-fields" id="fieldsGrid"></div>
+        </section>
+
+        <section class="panel" id="panel-profiles" data-panel="profiles">
+          <div class="card">
+            <h2 class="card-title">Profiles</h2>
+            <p class="card-lead">Switch tone per role (e.g. frontend vs full-stack). Each profile has its own answers and custom mappings.</p>
+            <ul class="profile-list" id="profileList"></ul>
+            <div class="row">
+              <input type="text" id="newProfileName" placeholder="New profile name" class="input" />
+              <button type="button" class="btn secondary" id="addProfileBtn">Add profile</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-mappings" data-panel="mappings">
+          <div class="card">
+            <h2 class="card-title">Custom phrase → field</h2>
+            <p class="card-lead">
+              When a label contains weird wording, add phrases here (comma-separated). They map to one of your answer fields.
+            </p>
+            <div class="mapping-add row">
+              <select id="mapFieldKey" class="input"></select>
+              <input type="text" id="mapPatterns" class="input grow" placeholder="e.g. legal name, nombre legal, applicant legal" />
+              <button type="button" class="btn secondary" id="addMappingBtn">Add mapping</button>
+            </div>
+            <div class="table-wrap">
+              <table class="table" id="mappingTable">
+                <thead>
+                  <tr>
+                    <th>Field</th>
+                    <th>Phrases</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <h3 class="subcard-title">Custom label answers</h3>
+            <p class="card-lead small">
+              Phrases you taught from job forms (saved from the popup or Discover). These apply when no builtin field matches.
+            </p>
+            <div class="table-wrap">
+              <table class="table" id="freeformTable">
+                <thead>
+                  <tr>
+                    <th>Phrases</th>
+                    <th>Answer</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+            <h3 class="subcard-title">Never autofill</h3>
+            <p class="card-lead small">Permanent ignore list (case-insensitive). Remove entries you no longer want ignored.</p>
+            <div class="table-wrap">
+              <table class="table" id="ignoreTable">
+                <thead>
+                  <tr>
+                    <th>Label phrases</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-discover" data-panel="discover">
+          <div class="card">
+            <h2 class="card-title">Last page scan</h2>
+            <p class="card-lead">
+              After <strong>Scan page</strong> on a form, teach unknown labels here. Answers are stored on this profile for future applications.
+            </p>
+            <div id="discoverMeta" class="meta"></div>
+            <div id="discoverActions" class="discover-actions" hidden>
+              <button type="button" class="btn primary" id="discoverSaveBtn">Save choices</button>
+            </div>
+            <div id="discoverList" class="discover-teach-list"></div>
+          </div>
+        </section>
+
+        <section class="panel" id="panel-vault" data-panel="vault">
+          <div class="card">
+            <h2 class="card-title">Import & export</h2>
+            <p class="card-lead">
+              Keep a <strong>local JSON file</strong> with your answers (e.g. <code>user-data.json</code> on your machine). Add that filename to
+              <code>.gitignore</code> so it never reaches GitHub. You can import the same file on another computer.
+            </p>
+            <div class="vault-actions">
+              <button type="button" class="btn primary" id="exportBtn">Download backup (JSON)</button>
+              <label class="btn secondary file-btn">
+                Import JSON
+                <input type="file" id="importFile" accept="application/json,.json" hidden />
+              </label>
+            </div>
+            <p class="fineprint" id="importStatus"></p>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast" id="toast" role="status"></div>
+
+    <script src="../lib/jobfill-core.js"></script>
+    <script src="options.js"></script>
+  </body>
+</html>

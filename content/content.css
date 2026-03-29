@@ -1,0 +1,7 @@
+input[data-jobfill-unmapped],
+textarea[data-jobfill-unmapped],
+select[data-jobfill-unmapped] {
+  outline: 2px solid rgba(232, 93, 4, 0.9) !important;
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px rgba(232, 93, 4, 0.18) !important;
+}

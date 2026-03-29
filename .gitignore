@@ -1,0 +1,10 @@
+# Never commit personal application data or credentials
+user-data.json
+*.local.json
+.env
+.env.*
+secrets.json
+
+# OS / editor
+.DS_Store
+Thumbs.db

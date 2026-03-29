@@ -1,0 +1,37 @@
+{
+  "$schema": "JobFill export format — copy to user-data.json (gitignored) or use Import in the app",
+  "version": 1,
+  "fields": {
+    "fullName": "",
+    "firstName": "",
+    "lastName": "",
+    "email": "",
+    "mobile": "",
+    "phone": "",
+    "street": "",
+    "zipCode": "",
+    "city": "",
+    "stateProvince": "",
+    "country": "",
+    "linkedin": "",
+    "facebook": "",
+    "twitter": "",
+    "github": "",
+    "portfolio": "",
+    "workAuthorization": "",
+    "salaryExpectation": "",
+    "relocation": "",
+    "jobTitle": "",
+    "skillSet": "",
+    "yearsExperience": "",
+    "education": "",
+    "coverLetterShort": ""
+  },
+  "customPatterns": [
+    { "fieldKey": "fullName", "patterns": ["legal name", "nombre legal"] }
+  ],
+  "freeformMappings": [
+    { "patterns": ["skill set", "current job title"], "value": "Example — taught from a form" }
+  ],
+  "alwaysIgnore": []
+}
