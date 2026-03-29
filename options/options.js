@@ -66,6 +66,38 @@
     return next;
   }
 
+  function sessionGetKeysOpt(cb) {
+    try {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session) {
+        cb(new Set());
+        return;
+      }
+      chrome.storage.session.get(['ignoreOnceQKeys'], (sess) => {
+        if (chrome.runtime.lastError) {
+          cb(new Set());
+          return;
+        }
+        cb(new Set((sess && sess.ignoreOnceQKeys) || []));
+      });
+    } catch (e) {
+      cb(new Set());
+    }
+  }
+
+  function sessionSetKeysOpt(arr, done) {
+    try {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session) {
+        if (done) done();
+        return;
+      }
+      chrome.storage.session.set({ ignoreOnceQKeys: arr }, () => {
+        if (done) done();
+      });
+    } catch (e) {
+      if (done) done();
+    }
+  }
+
   function showToast(message) {
     els.toast.textContent = message;
     els.toast.classList.add('is-visible');
@@ -471,8 +503,7 @@
     if (!Array.isArray(profile.freeformMappings)) profile.freeformMappings = [];
     if (!Array.isArray(profile.alwaysIgnore)) profile.alwaysIgnore = [];
 
-    chrome.storage.session.get(['ignoreOnceQKeys'], (sess) => {
-      const keySet = new Set(sess.ignoreOnceQKeys || []);
+    sessionGetKeysOpt((keySet) => {
       let n = 0;
 
       els.discoverList.querySelectorAll('.discover-teach-card').forEach((row) => {
@@ -518,7 +549,7 @@
       }
 
       jobfillData.profiles[jobfillData.activeProfileId] = profile;
-      chrome.storage.session.set({ ignoreOnceQKeys: Array.from(keySet) }, () => {
+      sessionSetKeysOpt(Array.from(keySet), () => {
         chrome.storage.local.set({ jobfillData }, () => {
           showToast(`Saved ${n} choice(s)`);
           renderFields();

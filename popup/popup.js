@@ -9,8 +9,57 @@
   const pendingDesc = document.getElementById('pendingDesc');
   const btnSaveTeach = document.getElementById('btnSaveTeach');
   const btnDismissTeach = document.getElementById('btnDismissTeach');
+  const statusStrip = document.getElementById('statusStrip');
+  const statusText = document.getElementById('statusText');
+  const statusDot = document.getElementById('statusDot');
+  const actionGroup = document.getElementById('actionGroup');
 
   let highlightOn = false;
+
+  function setAppState(state, label) {
+    if (statusStrip) statusStrip.dataset.state = state;
+    if (statusText) statusText.textContent = label;
+  }
+
+  function setBusy(busy) {
+    [btnFill, btnScan, btnHi, btnSaveTeach, btnDismissTeach].forEach((b) => {
+      if (b) b.disabled = !!busy;
+    });
+    if (actionGroup) actionGroup.style.opacity = busy ? '0.55' : '';
+    if (actionGroup) actionGroup.style.pointerEvents = busy ? 'none' : '';
+  }
+
+  function sessionGetKeys(cb) {
+    try {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session) {
+        cb(new Set());
+        return;
+      }
+      chrome.storage.session.get(['ignoreOnceQKeys'], (sess) => {
+        if (chrome.runtime.lastError) {
+          cb(new Set());
+          return;
+        }
+        cb(new Set((sess && sess.ignoreOnceQKeys) || []));
+      });
+    } catch (e) {
+      cb(new Set());
+    }
+  }
+
+  function sessionSetKeys(arr, cb) {
+    try {
+      if (typeof chrome === 'undefined' || !chrome.storage || !chrome.storage.session) {
+        if (cb) cb();
+        return;
+      }
+      chrome.storage.session.set({ ignoreOnceQKeys: arr }, () => {
+        if (cb) cb();
+      });
+    } catch (e) {
+      if (cb) cb();
+    }
+  }
 
   function activeTab() {
     return new Promise((resolve) => {
@@ -188,9 +237,7 @@
       if (!Array.isArray(profile.freeformMappings)) profile.freeformMappings = [];
       if (!Array.isArray(profile.alwaysIgnore)) profile.alwaysIgnore = [];
 
-      chrome.storage.session.get(['ignoreOnceQKeys'], (sess) => {
-        const keySet = new Set(sess.ignoreOnceQKeys || []);
-
+      sessionGetKeys((keySet) => {
         let n = 0;
         pendingList.querySelectorAll('.pending-row').forEach((row) => {
           const action = row.querySelector('.pending-action')?.value || 'skip';
@@ -235,8 +282,9 @@
         }
 
         data.profiles[pid] = profile;
-        chrome.storage.session.set({ ignoreOnceQKeys: Array.from(keySet) }, () => {
+        sessionSetKeys(Array.from(keySet), () => {
           chrome.storage.local.set({ jobfillData: data, jobfillPendingUnknown: null }, () => {
+            setAppState('ok', 'Saved');
             setStats(`Saved ${n} choice(s). Reload the tab and run Fill again.`);
             pending.hidden = true;
             pendingList.innerHTML = '';
@@ -254,38 +302,83 @@
   }
 
   btnFill.addEventListener('click', () => {
+    setAppState('working', 'Filling…');
+    setBusy(true);
     sendToTab({ type: 'JOBFILL_FILL' })
       .then((res) => {
+        setBusy(false);
         if (!res) {
-          setStats('No response from page.');
+          setAppState('error', 'No response');
+          setStats('No response from the page. Reload the tab and try again.');
           return;
         }
+        if (res.ok === false && res.error) {
+          setAppState('error', 'Error');
+          setStats(res.error);
+          return;
+        }
+        setAppState('ok', 'Done');
         const u = res.unknown?.length ? ` · ${res.unknown.length} to review` : '';
         const sk = res.skipped ? ` · ${res.skipped} skipped (session/ignore)` : '';
         setStats(`Filled ${res.filled} of ${res.total}.${sk}${u} Choose an action per label below, then save.`);
         renderPendingPanel();
       })
-      .catch((e) => setStats(e.message || String(e)));
+      .catch((e) => {
+        setBusy(false);
+        setAppState('error', 'Failed');
+        setStats(e.message || String(e));
+      });
   });
 
   btnScan.addEventListener('click', () => {
+    setAppState('working', 'Scanning…');
+    setBusy(true);
     sendToTab({ type: 'JOBFILL_SCAN' })
       .then((r) => {
+        setBusy(false);
+        if (!r) {
+          setAppState('error', 'No response');
+          setStats('No response from the page. Reload the tab.');
+          return;
+        }
+        if (r.ok === false && r.error) {
+          setAppState('error', 'Error');
+          setStats(r.error);
+          return;
+        }
+        setAppState('ok', 'Done');
         const un = (r.unknown || []).length;
         const me = (r.mappedEmpty || []).length;
         setStats(`Scan: ${un} unknown, ${me} empty profile field(s). Set one action per row below.`);
         renderPendingPanel();
       })
-      .catch((e) => setStats(e.message || String(e)));
+      .catch((e) => {
+        setBusy(false);
+        setAppState('error', 'Failed');
+        setStats(e.message || String(e));
+      });
   });
 
   btnHi.addEventListener('click', () => {
     highlightOn = !highlightOn;
+    setAppState('working', highlightOn ? 'Highlight…' : 'Clear…');
+    setBusy(true);
     sendToTab({ type: 'JOBFILL_HIGHLIGHT', on: highlightOn })
-      .then(() => {
+      .then((r) => {
+        setBusy(false);
+        if (r && r.ok === false && r.error) {
+          setAppState('error', 'Error');
+          setStats(r.error);
+          return;
+        }
+        setAppState('ok', highlightOn ? 'Highlight on' : 'Ready');
         setStats(highlightOn ? 'Highlighting gaps. Click again to clear.' : 'Highlight cleared.');
       })
-      .catch((e) => setStats(e.message || String(e)));
+      .catch((e) => {
+        setBusy(false);
+        setAppState('error', 'Failed');
+        setStats(e.message || String(e));
+      });
   });
 
   btnDesk.addEventListener('click', () => {
@@ -295,5 +388,6 @@
   btnSaveTeach.addEventListener('click', saveTeachings);
   btnDismissTeach.addEventListener('click', dismissPending);
 
+  setAppState('idle', 'Ready');
   renderPendingPanel();
 })();

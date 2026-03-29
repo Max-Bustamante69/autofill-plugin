@@ -22,9 +22,14 @@
         </div>
       </header>
 
+      <div class="status-strip" id="statusStrip" data-state="idle">
+        <span class="status-dot" id="statusDot" aria-hidden="true"></span>
+        <span class="status-text" id="statusText">Ready</span>
+      </div>
+
       <div class="stats" id="stats" aria-live="polite">Open a job application page, then run actions below.</div>
 
-      <div class="actions">
+      <div class="actions" id="actionGroup">
         <button type="button" class="btn primary" id="btnFill">Fill this page</button>
         <button type="button" class="btn" id="btnScan">Scan page</button>
         <button type="button" class="btn" id="btnHi">Highlight gaps</button>
