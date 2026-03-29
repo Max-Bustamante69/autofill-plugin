@@ -351,6 +351,43 @@ textarea {
   margin-bottom: 0.75rem;
 }
 
+.field-label.small {
+  font-size: 0.72rem;
+  margin-top: 0.5rem;
+}
+
+.custom-answers-block {
+  margin-top: 2.5rem;
+  padding-top: 1.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.mini-title {
+  font-family: var(--font-display);
+  font-size: 1rem;
+  margin: 0 0 0.75rem;
+  color: var(--brass);
+}
+
+.add-custom-card {
+  margin-top: 1.25rem;
+  padding: 1.25rem;
+  background: var(--bg-elev);
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+}
+
+.custom-entry-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 0.5rem;
+}
+
+.custom-entry-card .field-label {
+  margin-top: 0.35rem;
+}
+
 .subcard-title {
   font-family: var(--font-display);
   font-size: 1.05rem;

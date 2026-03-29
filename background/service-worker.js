@@ -14,6 +14,7 @@ chrome.runtime.onInstalled.addListener(() => {
             fields,
             customPatterns: [],
             freeformMappings: [],
+            customEntries: [],
             alwaysIgnore: [],
           },
         },

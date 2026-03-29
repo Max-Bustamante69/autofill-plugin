@@ -234,6 +234,7 @@
 
       profile.fields = JobFillCore.mergeFieldsWithDefaults(profile.fields);
       if (!Array.isArray(profile.customPatterns)) profile.customPatterns = [];
+      if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
       if (!Array.isArray(profile.freeformMappings)) profile.freeformMappings = [];
       if (!Array.isArray(profile.alwaysIgnore)) profile.alwaysIgnore = [];
 
@@ -271,7 +272,7 @@
           if (action === 'custom') {
             const val = row.querySelector('.pending-custom')?.value?.trim() || '';
             if (!val) return;
-            profile.freeformMappings = JobFillCore.upsertFreeform(profile.freeformMappings, question, val);
+            profile.customEntries = JobFillCore.upsertCustomEntry(profile.customEntries || [], question, val, null);
             n++;
           }
         });

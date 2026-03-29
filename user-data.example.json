@@ -30,8 +30,13 @@
   "customPatterns": [
     { "fieldKey": "fullName", "patterns": ["legal name", "nombre legal"] }
   ],
-  "freeformMappings": [
-    { "patterns": ["skill set", "current job title"], "value": "Example — taught from a form" }
+  "customEntries": [
+    {
+      "id": "ce_example1",
+      "title": "Notice period",
+      "value": "30 days",
+      "patterns": ["notice period", "availability", "when can you start"]
+    }
   ],
   "alwaysIgnore": []
 }

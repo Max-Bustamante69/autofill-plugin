@@ -130,6 +130,36 @@
         }
       }
 
+      const described = textFromAriaRefs(el.getAttribute('aria-describedby'));
+      if (described) return described;
+
+      const shell = el.closest('[class*="ashby"], [class*="Ashby"], [class*="Application"], [class*="application"]');
+      if (shell) {
+        const row = el.closest('div');
+        if (row) {
+          const labelish = row.querySelector(
+            '[class*="label"], [class*="Label"], [class*="Question"], [data-testid*="label"], [data-testid*="question"]'
+          );
+          if (labelish) {
+            const t = labelish.innerText.trim();
+            if (t && t.length < 400) return t;
+          }
+        }
+      }
+
+      let p = el.parentElement;
+      for (let depth = 0; depth < 5 && p; depth++) {
+        const kids = Array.from(p.children);
+        const idx = kids.indexOf(el);
+        if (idx > 0) {
+          for (let j = idx - 1; j >= Math.max(0, idx - 4); j--) {
+            const t = kids[j].innerText?.trim();
+            if (t && t.length > 0 && t.length < 280) return t;
+          }
+        }
+        p = p.parentElement;
+      }
+
       const name = el.name || el.id || '';
       if (name) {
         const human = String(name)
@@ -188,7 +218,7 @@
 
     const fields = JobFillCore.mergeFieldsWithDefaults(profile.fields);
     const customPatterns = profile.customPatterns || [];
-    const freeform = profile.freeformMappings || [];
+    const customRows = JobFillCore.customRowsForMatch(profile);
 
     const builtin = JobFillCore.resolveFieldKey(q, fields, customPatterns);
     if (builtin) {
@@ -199,7 +229,7 @@
       return { kind: 'gap', reason: 'empty_builtin', fieldKey: builtin.fieldKey };
     }
 
-    const ff = JobFillCore.resolveFreeform(q, freeform);
+    const ff = JobFillCore.resolveFreeform(q, customRows);
     if (ff && String(ff.value || '').trim()) {
       return { kind: 'fill', value: String(ff.value) };
     }

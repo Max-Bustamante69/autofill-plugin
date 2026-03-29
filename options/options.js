@@ -8,6 +8,11 @@
     activeProfile: document.getElementById('activeProfile'),
     saveBtn: document.getElementById('saveBtn'),
     fieldsGrid: document.getElementById('fieldsGrid'),
+    customEntriesGrid: document.getElementById('customEntriesGrid'),
+    newCustomTitle: document.getElementById('newCustomTitle'),
+    newCustomPhrases: document.getElementById('newCustomPhrases'),
+    newCustomValue: document.getElementById('newCustomValue'),
+    addCustomEntryBtn: document.getElementById('addCustomEntryBtn'),
     profileList: document.getElementById('profileList'),
     newProfileName: document.getElementById('newProfileName'),
     addProfileBtn: document.getElementById('addProfileBtn'),
@@ -15,7 +20,6 @@
     mapPatterns: document.getElementById('mapPatterns'),
     addMappingBtn: document.getElementById('addMappingBtn'),
     mappingTable: document.querySelector('#mappingTable tbody'),
-    freeformTable: document.querySelector('#freeformTable tbody'),
     discoverMeta: document.getElementById('discoverMeta'),
     discoverActions: document.getElementById('discoverActions'),
     discoverSaveBtn: document.getElementById('discoverSaveBtn'),
@@ -30,7 +34,7 @@
   const panelCopy = {
     desk: {
       title: 'Your answers',
-      desc: 'Edit the values used when JobFill matches a field on a job page.',
+      desc: 'Builtin fields plus any custom answers you teach or add — all stored in this profile.',
     },
     profiles: {
       title: 'Profiles',
@@ -62,6 +66,26 @@
       if (!Array.isArray(p.customPatterns)) p.customPatterns = [];
       if (!Array.isArray(p.freeformMappings)) p.freeformMappings = [];
       if (!Array.isArray(p.alwaysIgnore)) p.alwaysIgnore = [];
+      if (!Array.isArray(p.customEntries)) p.customEntries = [];
+
+      if (p.freeformMappings && p.freeformMappings.length) {
+        for (const row of p.freeformMappings) {
+          const pats = row.patterns || [];
+          const key = pats[0] ? JobFillCore.normalize(pats[0]) : '';
+          const dup = p.customEntries.some(
+            (e) => e.patterns && e.patterns[0] && JobFillCore.normalize(e.patterns[0]) === key && key
+          );
+          if (!dup && pats.length) {
+            p.customEntries.push({
+              id: JobFillCore.newCustomEntryId(),
+              title: String(pats[0]).slice(0, 120),
+              value: row.value || '',
+              patterns: pats,
+            });
+          }
+        }
+        p.freeformMappings = [];
+      }
     }
     return next;
   }
@@ -118,6 +142,7 @@
               fields: JobFillCore.defaultFields(),
               customPatterns: [],
               freeformMappings: [],
+              customEntries: [],
               alwaysIgnore: [],
             },
           },
@@ -156,6 +181,43 @@
       `;
       els.fieldsGrid.appendChild(card);
     }
+    renderCustomEntries();
+  }
+
+  function renderCustomEntries() {
+    const profile = activeProfile();
+    if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
+    if (!els.customEntriesGrid) return;
+    els.customEntriesGrid.innerHTML = '';
+
+    profile.customEntries.forEach((entry) => {
+      const card = document.createElement('div');
+      card.className = 'field-card custom-entry-card';
+      card.setAttribute('data-entry-id', entry.id);
+      card.innerHTML = `
+        <div class="custom-entry-head">
+          <span class="field-label">Custom</span>
+          <button type="button" class="btn ghost" data-remove-custom="${escapeAttr(entry.id)}">Remove</button>
+        </div>
+        <label class="field-label small">Display name</label>
+        <input type="text" class="input" data-field="title" value="${escapeAttr(entry.title || '')}" />
+        <label class="field-label small">Match phrases (comma-separated)</label>
+        <input type="text" class="input" data-field="patterns" value="${escapeAttr((entry.patterns || []).join(', '))}" />
+        <label class="field-label small">Answer</label>
+        <textarea class="input" data-field="value" rows="3">${escapeHtml(entry.value || '')}</textarea>
+      `;
+      els.customEntriesGrid.appendChild(card);
+    });
+
+    els.customEntriesGrid.querySelectorAll('[data-remove-custom]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const id = btn.getAttribute('data-remove-custom');
+        const profileInner = activeProfile();
+        profileInner.customEntries = JobFillCore.removeCustomEntryById(profileInner.customEntries, id);
+        persist();
+        renderCustomEntries();
+      });
+    });
   }
 
   function escapeHtml(s) {
@@ -179,6 +241,21 @@
     els.fieldsGrid.querySelectorAll('textarea[data-field-key]').forEach((ta) => {
       const k = ta.getAttribute('data-field-key');
       profile.fields[k] = ta.value;
+    });
+    if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
+    els.customEntriesGrid.querySelectorAll('[data-entry-id]').forEach((card) => {
+      const id = card.getAttribute('data-entry-id');
+      const entry = profile.customEntries.find((e) => e.id === id);
+      if (!entry) return;
+      const title = card.querySelector('[data-field="title"]')?.value?.trim() || entry.title;
+      const patRaw = card.querySelector('[data-field="patterns"]')?.value || '';
+      const patterns = patRaw
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      entry.title = title;
+      entry.patterns = patterns.length ? patterns : JobFillCore.patternsFromQuestion(title);
+      entry.value = card.querySelector('[data-field="value"]')?.value || '';
     });
   }
 
@@ -223,7 +300,7 @@
           renderProfileList();
           renderFields();
           renderMappings();
-          renderFreeform();
+          renderCustomEntries();
           renderIgnoreList();
         }
         if (act === 'del') {
@@ -235,7 +312,7 @@
           renderProfileList();
           renderFields();
           renderMappings();
-          renderFreeform();
+          renderCustomEntries();
           renderIgnoreList();
         }
       });
@@ -272,35 +349,6 @@
         profile.customPatterns.splice(idx, 1);
         persist();
         renderMappings();
-      });
-    });
-  }
-
-  function renderFreeform() {
-    const profile = activeProfile();
-    const rows = profile.freeformMappings || [];
-    els.freeformTable.innerHTML = '';
-    if (!rows.length) {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `<td colspan="3">No custom label answers yet. Teach labels from the popup or Discover.</td>`;
-      els.freeformTable.appendChild(tr);
-      return;
-    }
-    rows.forEach((row, idx) => {
-      const tr = document.createElement('tr');
-      tr.innerHTML = `
-        <td>${escapeHtml((row.patterns || []).join(', '))}</td>
-        <td>${escapeHtml(row.value || '')}</td>
-        <td><button type="button" class="btn ghost" data-rff="${idx}">Remove</button></td>
-      `;
-      els.freeformTable.appendChild(tr);
-    });
-    els.freeformTable.querySelectorAll('button[data-rff]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-rff'));
-        profile.freeformMappings.splice(idx, 1);
-        persist();
-        renderFreeform();
       });
     });
   }
@@ -500,6 +548,7 @@
     const profile = activeProfile();
     profile.fields = JobFillCore.mergeFieldsWithDefaults(profile.fields);
     if (!Array.isArray(profile.customPatterns)) profile.customPatterns = [];
+    if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
     if (!Array.isArray(profile.freeformMappings)) profile.freeformMappings = [];
     if (!Array.isArray(profile.alwaysIgnore)) profile.alwaysIgnore = [];
 
@@ -538,7 +587,8 @@
         if (action === 'custom') {
           const val = row.querySelector('.pending-custom')?.value?.trim() || '';
           if (!val) return;
-          profile.freeformMappings = JobFillCore.upsertFreeform(profile.freeformMappings, question, val);
+          if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
+          profile.customEntries = JobFillCore.upsertCustomEntry(profile.customEntries, question, val, null);
           n++;
         }
       });
@@ -554,7 +604,7 @@
           showToast(`Saved ${n} choice(s)`);
           renderFields();
           renderMappings();
-          renderFreeform();
+          renderCustomEntries();
           renderIgnoreList();
           renderDiscover();
         });
@@ -572,7 +622,7 @@
     }
     if (panel === 'discover') renderDiscover();
     if (panel === 'mappings') {
-      renderFreeform();
+      renderCustomEntries();
       renderIgnoreList();
     }
   }
@@ -588,7 +638,7 @@
     persist();
     renderFields();
     renderMappings();
-    renderFreeform();
+    renderCustomEntries();
     renderIgnoreList();
     renderProfileList();
   });
@@ -610,7 +660,8 @@
       name,
       fields: JSON.parse(JSON.stringify(base.fields || {})),
       customPatterns: JSON.parse(JSON.stringify(base.customPatterns || [])),
-      freeformMappings: JSON.parse(JSON.stringify(base.freeformMappings || [])),
+      freeformMappings: [],
+      customEntries: JSON.parse(JSON.stringify(base.customEntries || [])),
       alwaysIgnore: JSON.parse(JSON.stringify(base.alwaysIgnore || [])),
     };
     jobfillData.activeProfileId = id;
@@ -620,7 +671,7 @@
     renderProfileList();
     renderFields();
     renderMappings();
-    renderFreeform();
+    renderCustomEntries();
     renderIgnoreList();
     showToast('Profile created');
   });
@@ -670,7 +721,26 @@
       const profile = activeProfile();
       profile.fields = { ...JobFillCore.defaultFields(), ...parsed.fields };
       if (Array.isArray(parsed.customPatterns)) profile.customPatterns = parsed.customPatterns;
-      if (Array.isArray(parsed.freeformMappings)) profile.freeformMappings = parsed.freeformMappings;
+      if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
+      if (Array.isArray(parsed.customEntries)) profile.customEntries = parsed.customEntries;
+      if (Array.isArray(parsed.freeformMappings) && parsed.freeformMappings.length) {
+        for (const row of parsed.freeformMappings) {
+          const pats = row.patterns || [];
+          const key = pats[0] ? JobFillCore.normalize(pats[0]) : '';
+          const dup = profile.customEntries.some(
+            (e) => e.patterns && e.patterns[0] && JobFillCore.normalize(e.patterns[0]) === key && key
+          );
+          if (!dup && pats.length) {
+            profile.customEntries.push({
+              id: JobFillCore.newCustomEntryId(),
+              title: String(pats[0]).slice(0, 120),
+              value: row.value || '',
+              patterns: pats,
+            });
+          }
+        }
+      }
+      profile.freeformMappings = [];
       if (Array.isArray(parsed.alwaysIgnore)) profile.alwaysIgnore = parsed.alwaysIgnore;
       return;
     }
@@ -693,7 +763,7 @@
           renderProfileList();
           renderFields();
           renderMappings();
-          renderFreeform();
+          renderCustomEntries();
           renderIgnoreList();
         });
       } catch (err) {
@@ -707,13 +777,54 @@
 
   els.discoverSaveBtn.addEventListener('click', saveDiscoverAnswers);
 
+  els.addCustomEntryBtn.addEventListener('click', () => {
+    const title = els.newCustomTitle.value.trim();
+    const value = els.newCustomValue.value.trim();
+    const extra = els.newCustomPhrases.value.trim();
+    if (!title || !value) {
+      showToast('Enter a display name and answer.');
+      return;
+    }
+    const profile = activeProfile();
+    if (!Array.isArray(profile.customEntries)) profile.customEntries = [];
+    const patterns = extra
+      ? extra
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : JobFillCore.patternsFromQuestion(title);
+    profile.customEntries.push({
+      id: JobFillCore.newCustomEntryId(),
+      title,
+      value,
+      patterns,
+    });
+    els.newCustomTitle.value = '';
+    els.newCustomValue.value = '';
+    els.newCustomPhrases.value = '';
+    persist();
+    renderCustomEntries();
+    showToast('Custom answer added');
+  });
+
+  chrome.storage.onChanged.addListener((changes, area) => {
+    if (area !== 'local' || !changes.jobfillData || !changes.jobfillData.newValue) return;
+    jobfillData = changes.jobfillData.newValue;
+    renderProfileSelect();
+    renderProfileList();
+    fillMapFieldSelect();
+    renderFields();
+    renderMappings();
+    renderIgnoreList();
+    renderDiscover();
+  });
+
   loadState(() => {
     renderProfileSelect();
     renderProfileList();
     fillMapFieldSelect();
     renderFields();
     renderMappings();
-    renderFreeform();
     renderIgnoreList();
     navigate('desk');
   });
